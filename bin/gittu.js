@@ -4,6 +4,13 @@ import { program } from 'commander';
 import chalk from 'chalk';
 import { execSync } from 'child_process';
 import fs from 'fs';
+import path from 'path';
+import dotenv from "dotenv";
+
+//! load .env
+dotenv.config({
+	path: path.resolve(process.cwd(), '.env'),
+});
 
 // Version and description
 program
@@ -70,6 +77,37 @@ function getSmartCommitMessage() {
   } catch (error) {
     return `Quick update - ${new Date().toISOString().split('T')[0]}`;
   }
+}
+
+async function generateGeminiCommitMessage(diff, type = 'staged') {
+  const GEMINI_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent';
+  const GEMINI_KEY = process.env.GEMINI_KEY;
+
+  if (!GEMINI_KEY) {
+    console.error(chalk.red('GEMINI_KEY'), "missing in .env");
+    process.exit(1);
+  }
+
+  const message = `Generate a concise commit message summarizing the following ${type} changes: \n\n${diff}`;
+  
+  const response = await fetch(`${GEMINI_ENDPOINT}?key=${GEMINI_KEY}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      contents: [{ parts: [{ text: message }] }]
+    })
+  });
+
+  const data = await response.json();
+
+  const commitMsg = data?.candidates?.[0]?.content?.parts?.[0]?.text?.replace(/\\n/g, '\n');
+
+  if(!commitMsg){
+    console.error("Gemini key error, use new one");
+    process.exit(1);
+  }
+
+  return commitMsg;
 }
 
 // INIT command
@@ -390,6 +428,67 @@ program
     }
   });
 
+program
+  .command('cmsg')
+  .description('Auto-generated commit message via gemini')
+  .action(async () => {
+    console.log(chalk.yellow("Generating commit msg via gemini ai."));
+
+    try {
+      if (!isGitRepository()) {
+        console.log(chalk.red('✗ Not a git repository'));
+        console.log(chalk.yellow('💡 Run "gittu init" to initialize a git repository'));
+        return;
+      }
+
+      const stagedDiff = getGitDiff({ staged: true });
+      const unstagedDiff = getGitDiff({ staged: false });
+      const newFiles = getNewFiles();
+
+      if (!stagedDiff && !unstagedDiff && !newFiles) {
+        console.log(chalk.yellow('No changes or new files detected. Exiting.'));
+        process.exit(0);
+      }
+
+      let commitMsg;
+      if (stagedDiff) {
+        commitMsg = await generateGeminiCommitMessage(escapeJson(stagedDiff), 'staged');
+      } else if (unstagedDiff) {
+        commitMsg = await generateGeminiCommitMessage(escapeJson(unstagedDiff), 'unstaged');
+      }
+
+      console.log(chalk.blue('Generated Commit Message:'));
+      console.log(chalk.green(commitMsg));
+      console.log(chalk.yellow('Press Enter to commit or Ctrl+C to cancel...'));
+      process.stdin.setRawMode(true);
+      process.stdin.resume();
+      process.stdin.on('data', async (key) => {
+        if (key.toString() === '\r') {
+          try {
+            if (stagedDiff) {
+              execSync(`git commit -m "${commitMsg}"`, { stdio: 'inherit' });
+            } else {
+              execSync(`git add . && git commit -m "${commitMsg}"`, { stdio: 'inherit' });
+            }
+            console.log(chalk.green('✅ git committed successfully!'));
+            console.log(`👉 Run ${chalk.yellow('git push')} to push your changes.`);
+          } catch (err) {
+            console.error(chalk.red('Error during commit/push:'), err.message);
+          }
+          process.exit(0);
+        }
+        if (key.toString() === '\u0003') { // Ctrl+C
+          console.log(chalk.red('Commit canceled.'));
+          process.exit(0);
+        }
+      });
+
+    } catch (error) {
+      console.log(chalk.red('✗ Error in auto-commit'));
+      console.log(chalk.red(error.message));
+    }
+  });
+
 // DEPLOY command - Smart sync with remote
 program
   .command('deploy')
@@ -695,4 +794,31 @@ program.parse(process.argv);
 // Show help if no command provided
 if (!process.argv.slice(2).length) {
   program.help();
+}
+
+function getGitDiff({ staged = true } = {}) {
+  try {
+    if (staged) {
+      return execSync('git diff --cached', { encoding: 'utf-8' }).trim();
+    } else {
+      return execSync('git diff', { encoding: 'utf-8' }).trim();
+    }
+  } catch (err) {
+    return '';
+  }
+}
+
+function getNewFiles() {
+  try {
+    return execSync('git ls-files --others --exclude-standard', { encoding: 'utf-8' }).trim();
+  } catch (err) {
+    return '';
+  }
+}
+
+function escapeJson(str) {
+  return str.replace(/\\/g, '\\\\')
+            .replace(/"/g, '\\"')
+            .replace(/\n/g, '\\n')
+            .replace(/\t/g, '\\t');
 }

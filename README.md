@@ -39,6 +39,16 @@ gittu origin add https://github.com/username/repo.git
 gittu quick "Initial commit"
 ```
 
+## Auto Commit Msg via Gemini
+
+```bash
+#if gittu is already installed
+gittu cmsg
+
+#else you can use without install it
+npx gittu cmsg
+```
+
 ## 📚 Commands
 
 ### Setup Commands

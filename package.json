@@ -37,10 +37,16 @@
             "name": "ALTAF",
             "email": "altafhossen.pro@gmail.com",
             "url": "https://github.com/altafhossen-pro"
-        },{
+        },
+        {
             "name": "AMIN",
             "email": "mdalaminmollah000@gmail.com",
             "url": "https://github.com/maamspy"
+        },
+        {
+            "name": "Shaishab Chandra Shil",
+            "email": "shaishabchandrashil@gmail.com",
+            "url": "https://github.com/shaishab316"
         }
     ],
     "license": "MIT",
@@ -65,7 +71,8 @@
     "dependencies": {
         "chalk": "^5.4.1",
         "child_process": "^1.0.2",
-        "commander": "^9.0.0"
+        "commander": "^9.0.0",
+        "dotenv": "^17.2.2"
     },
     "devDependencies": {},
     "bundledDependencies": [],
